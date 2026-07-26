@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // Must match the Worker name already in your dashboard, or you'll
+  // create a second Worker instead of updating the existing one.
+  "name": "subsection-website",
+
+  // This is the line that was missing. Without `main`, Cloudflare treats
+  // the project as assets-only and disables variables, triggers, and logs.
+  "main": "src/index.js",
+
+  "compatibility_date": "2026-06-02",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+
+  // Turns on the Logs tab so you can see real errors from the Function.
+  "observability": {
+    "enabled": true
+  }
+}

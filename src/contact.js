@@ -1,23 +1,24 @@
-// functions/api/contact.js
-// Cloudflare Pages Function — handles POST /api/contact
-// Sends through Resend.
+// src/contact.js — contact form handler
 //
-// Environment variables — Pages → Settings → Variables and Secrets:
-//   RESEND_API_KEY    (secret)  — from resend.com, after verifying the send subdomain
-//   CONTACT_FROM      (plain)   — e.g. noreply@send.subsectiondigital.com
-//   CONTACT_TO        (plain)   — where mail lands
+// Variables — Worker → Settings → Variables and secrets:
+//   RESEND_API_KEY    (secret)  — from resend.com
+//   CONTACT_FROM      (text)    — e.g. noreply@send.subsectiondigital.com
+//   CONTACT_TO        (text)    — where mail lands
 //   TURNSTILE_SECRET  (secret)  — optional; omit to skip the CAPTCHA check
 
 const ALLOWED_ORIGINS = [
   'https://subsectiondigital.com',
   'https://www.subsectiondigital.com',
-  'http://localhost:8788', // wrangler pages dev
+  'http://localhost:8787', // wrangler dev
 ];
 
-export async function onRequestPost({ request, env }) {
+export async function handleContact(request, env) {
   const origin = request.headers.get('Origin');
   if (origin && !ALLOWED_ORIGINS.includes(origin)) {
-    return json({ ok: false, error: 'Request blocked.' }, 403);
+    // Preview deployments live on *.workers.dev — allow them too.
+    if (!/^https:\/\/[a-z0-9-]+\.workers\.dev$/.test(origin)) {
+      return json({ ok: false, error: 'Request blocked.' }, 403);
+    }
   }
 
   let data;
@@ -44,6 +45,16 @@ export async function onRequestPost({ request, env }) {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
     return json({ ok: false, error: 'That email address looks incomplete.' }, 400);
+  }
+
+  // Fail loudly in the log if config is missing, rather than 502-ing blind.
+  if (!env.RESEND_API_KEY || !env.CONTACT_FROM || !env.CONTACT_TO) {
+    console.error('Missing config', {
+      hasKey: Boolean(env.RESEND_API_KEY),
+      hasFrom: Boolean(env.CONTACT_FROM),
+      hasTo: Boolean(env.CONTACT_TO),
+    });
+    return json({ ok: false, error: 'Form is not configured yet.' }, 500);
   }
 
   // Turnstile verification (skipped entirely if TURNSTILE_SECRET is unset)
@@ -100,12 +111,13 @@ export async function onRequestPost({ request, env }) {
         text: body,
       }),
     });
-  } catch {
+  } catch (err) {
+    console.error('Resend unreachable', String(err));
     return json({ ok: false, error: 'Mail service unreachable. Try us on X.' }, 502);
   }
 
   if (!sent.ok) {
-    // Surface the real reason in the deployment log, not to the visitor.
+    // The real reason goes to the log, not to the visitor.
     const detail = await sent.text().catch(() => '');
     console.error('Resend error', sent.status, detail);
     return json({ ok: false, error: 'Could not send right now. Try us on X.' }, 502);
